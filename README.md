@@ -1,8 +1,11 @@
 # jrottenberg-ffmpeg-sm_75_120
 
-Custom build of [jrottenberg/ffmpeg](https://github.com/jrottenberg/ffmpeg) **9.0.2** (NVIDIA variant, `docker-images/9.0/nvidia2404`) tuned so the CUDA stack covers GPUs from **Turing (sm_75) through Blackwell (sm_120)**.
+Custom build of [jrottenberg/ffmpeg](https://github.com/jrottenberg/ffmpeg) (NVIDIA variant, `docker-images/9.0/nvidia2404`) tuned so the CUDA stack covers GPUs from **Turing (sm_75) through Blackwell (sm_120)**.
 
-Built image: `boris271142/ffmpeg-sm_75_120` (Docker Hub).
+Built image: `boris271142/ffmpeg-sm_75_120` (Docker Hub):
+
+- **`:latest`** = **`:git-vca-cuda`** — **FFmpeg git master** (2026-11-27 snapshot, `git-2026-11-27-73de978`) + **VCA** block-analysis filter (CPU) + **`vca_cuda`** (CUDA port, bit-exact with the CPU filter). Built from `../build/` — section 6.
+- **`:9.0.2`** — FFmpeg **9.0.2** (release tarball), sections 1–5 below.
 
 ## Differences from the original jrottenberg/ffmpeg
 
@@ -63,10 +66,45 @@ docker run --rm --gpus all boris271142/ffmpeg-sm_75_120 \
   -f null -
 ```
 
+### 6. `:git-vca-cuda` variant: FFmpeg git master + VCA / vca_cuda
+
+Built from `../build/` — the same Dockerfile base, with `build_ffmpeg_git.sh` replacing the release-tarball step by `git clone --depth 1 https://github.com/FFmpeg/FFmpeg.git` (configure flags identical to sections 1–5). vca_cuda is also compiled into the same single `compute_75` PTX blob, so it JITs across the whole sm_75…sm_120 range.
+
+It adds two filters:
+
+- **`vca`** — the CPU [VCA filter](https://github.com/cd-athena/VCA-FFmpeg): per-block DCT energy + brightness analysis, written to a CSV.
+- **`vca_cuda`** — a CUDA port of the same filter; the per-block analysis runs on the GPU. Its CSV is **bit-exact** with the CPU `vca` (verified: 384-case fuzz harness, 72832 blocks, plus a 12-case end-to-end byte comparison of the CSVs on a 3-GPU host — 8/10-bit, yuv420/422/444, block-aligned and odd-edge sizes).
+
+```bash
+# CPU:
+ffmpeg -i in.mkv -vf "vca=blocksize=32:lowpass=1:file=vca.csv" -f null -
+
+# GPU (upload the frames first; options and CSV are otherwise identical):
+docker run --rm --gpus all -e CUDA_VISIBLE_DEVICES=<GPU-UUID> \
+  -v "$PWD:/media" boris271142/ffmpeg-sm_75_120:git-vca-cuda \
+  -i /media/in.mkv \
+  -vf "hwupload_cuda,vca_cuda=blocksize=32:lowpass=1:file=/media/vca.csv" \
+  -f null -
+```
+
+**Deliberate deviations from upstream VCA-FFmpeg** — two upstream bugs, fixed here in the CPU filter (and mirrored in the CUDA port so the two stay bit-exact); reported upstream as [cd-athena/VCA-FFmpeg#2](https://github.com/cd-athena/VCA-FFmpeg/issues/2):
+
+1. **10/12-bit half-row stride bug.** Upstream passes `stride` in pixels but the 16-bit path advances in bytes (`srcptr += stride/2`, and the block offset's row part missing the ×2), so 10/12-bit blocks were analyzed with a half-row zigzag — and the result depended on the frame's `linesize`. This build reads the true blocks; **10/12-bit CSVs differ from a stock VCA-FFmpeg build** (upstream's values were a linesize-dependent wrong analysis; ours are independent of linesize).
+2. **8-bit edge out-of-bounds read.** On widths not a multiple of the blocksize, upstream replicates the first *out-of-range* byte (heap garbage) at right edges; this build replicates the last real pixel. **8-bit odd-edge CSVs differ from stock** (upstream's value was non-deterministic UB to begin with).
+
+Everything else is identical: same options, same CSV format. Notes: `vca_cuda` defers CUDA context creation to the first frame (the hwctx is only known then), does not support `yuview` (init error), and accepts but ignores `simd`.
+
 ## Build
 
 ```bash
-docker build -t boris271142/ffmpeg-sm_75_120:latest .
+docker build -t boris271142/ffmpeg-sm_75_120:9.0.2 .
+```
+
+The `:git-vca-cuda` variant (section 6) builds from `../build/`:
+
+```bash
+cd ../build
+docker build -t boris271142/ffmpeg-sm_75_120:git-vca-cuda .
 ```
 
 ## Verify
@@ -81,6 +119,10 @@ docker run --rm --gpus all boris271142/ffmpeg-sm_75_120 \
 docker run --rm --gpus all boris271142/ffmpeg-sm_75_120 \
   -f lavfi -i testsrc=duration=1:size=320x240:rate=30 \
   -vf "hwupload_cuda,scale_cuda=w=160:h=120" -f null -
+
+docker run --rm boris271142/ffmpeg-sm_75_120:git-vca-cuda -hide_banner -filters 2>/dev/null | grep -E '^\s*\S*\s+vca'
+# -> .S vca        V->V       (null)
+#    .. vca_cuda   V->V       (null)
 ```
 
 ## Multi-GPU hosts: how to select a GPU
@@ -131,22 +173,27 @@ Notes:
 | `Dockerfile` | patched from `docker-images/9.0/nvidia2404/Dockerfile` (CUDA 12.8.1, `-j24`, headers 13.1.15.0) |
 | `build_source.sh` | patched: `--nvccflags` added to ffmpeg's `./configure` |
 | `download_tarballs.sh`, `generate-source-of-truth-ffmpeg-versions.py`, `install_ffmpeg.sh` | unmodified from upstream |
+| `../build/Dockerfile`, `../build/build_ffmpeg_git.sh`, `../build/VCA-FFmpeg/` | `:git-vca-cuda` variant (git master + VCA + vca_cuda, section 6) |
 
 Upstream: https://github.com/jrottenberg/ffmpeg (MIT-licensed parts; ffmpeg itself is LGPL/GPL with `--enable-gpl --enable-nonfree` components as in the original image).
 
 ## `ffmpeg -version` output
 
+`:git-vca-cuda` (FFmpeg git master, 2026-11-27 snapshot):
+
 ```
-ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers
+ffmpeg version git-2026-11-27-73de978 Copyright (c) 2000-2026 the FFmpeg developers
 built with gcc 13 (Ubuntu 13.3.0-6ubuntu2~24.04)
-configuration: --disable-debug --disable-doc --disable-ffplay --enable-cuda --enable-cuda-nvcc --nvccflags='-gencode arch=compute_75,code=compute_75 -O2' --enable-cuvid --enable-fontconfig --enable-gpl --enable-libaom --enable-libaribb24 --enable-libass --enable-libbluray --enable-libdav1d --enable-libfdk-aac --enable-libfontconfig --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libkvazaar --enable-libmp3lame --enable-libnpp --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libopus --enable-libsrt --enable-librist --enable-libsvtav1 --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxvid --enable-libzimg --enable-libzmq --enable-nonfree --enable-nvenc --enable-openssl --enable-shared --enable-small --enable-version3 --enable-whisper --extra-cflags='-I/opt/ffmpeg/include -I/opt/ffmpeg/include/ffnvcodec -I/usr/local/cuda/include/ -I/usr/include/x86_64-linux-gnu -I/usr/include/aarch64-linux-gnu' --extra-ldflags='-L/opt/ffmpeg/lib -L/usr/local/cuda/lib64 -L/usr/local/cuda/lib32/ -L/usr/lib/x86_64-linux-gnu -L/usr/lib/aarch64-linux-gnu -L/usr/lib' --extra-ldflags=-L/opt/ffmpeg/lib/aarch64-linux-gnu --extra-ldflags=-L/opt/ffmpeg/lib/x86_64-linux-gnu --extra-libs=-ldl --extra-libs=-lm --extra-libs=-lpthread --ld=g++ --prefix=/opt/ffmpeg
-libavutil      61.  1.102 / 61.  1.102
-libavcodec     63.  1.102 / 63.  1.102
-libavformat    63.  1.102 / 63.  1.102
-libavdevice    63.  1.102 / 63.  1.102
-libavfilter    12.  1.102 / 12.  1.102
-libswscale     10.  1.102 / 10.  1.102
-libswresample   7.  1.102 /  7.  1.102
+configuration: --disable-debug --disable-doc --disable-ffplay --enable-cuda --enable-cuda-nvcc --nvccflags='-gencode arch=compute_75,code=compute_75 -O2' --enable-cuvid --enable-fontconfig --enable-gpl --enable-libaom --enable-libaribb24 --enable-libass --enable-libbluray --enable-libdav1d --enable-libfdk-aac --enable-libfontconfig --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libkvazaar --enable-libmp3lame --enable-libnpp --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libopus --enable-libsrt --enable-libsvtav1 --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxvid --enable-libzimg --enable-libzmq --enable-nonfree --enable-nvenc --enable-openssl --enable-shared --enable-small --enable-version3 --enable-whisper --extra-cflags='-I/opt/ffmpeg/include -I/opt/ffmpeg/include/ffnvcodec -I/usr/local/cuda/include/ -I/usr/include/x86_64-linux-gnu -I/usr/include/aarch64-linux-gnu' --extra-ldflags='-L/opt/ffmpeg/lib -L/usr/local/cuda/lib64 -L/usr/local/cuda/lib32/ -L/usr/lib/x86_64-linux-gnu -L/usr/lib/aarch64-linux-gnu -L/usr/lib' --extra-ldflags=-L/opt/ffmpeg/lib/aarch64-linux-gnu --extra-ldflags=-L/opt/ffmpeg/lib/x86_64-linux-gnu --extra-libs=-ldl --extra-libs=-lm --extra-libs=-lpthread --ld=g++ --prefix=/opt/ffmpeg
+libavutil      61. 21.101 / 61. 21.101
+libavcodec     63. 28.100 / 63. 28.100
+libavformat    63. 21.100 / 63. 21.100
+libavdevice    63.  6.100 / 63.  6.100
+libavfilter    12. 12.100 / 12. 12.100
+libswscale     10.  6.100 / 10.  6.100
+libswresample   7.  7.100 /  7.  7.100
 
 Exiting with exit code 0
 ```
+
+`:9.0.2` prints the same configuration with `ffmpeg version 9.0.2` and the corresponding 9.0.2 lib versions (`61.1.102` / `63.1.102` / `12.1.102` / `10.1.102` / `7.1.102`).
