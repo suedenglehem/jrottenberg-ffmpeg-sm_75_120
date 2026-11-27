@@ -4,7 +4,7 @@ Custom build of [jrottenberg/ffmpeg](https://github.com/jrottenberg/ffmpeg) (NVI
 
 Built image: `boris271142/ffmpeg-sm_75_120` (Docker Hub):
 
-- **`:latest`** = **`:git-vca-cuda`** — **FFmpeg git master** (2026-11-27 snapshot, `git-2026-11-27-73de978`) + **VCA** block-analysis filter (CPU) + **`vca_cuda`** (CUDA port, bit-exact with the CPU filter). Built from `../build/` — section 6.
+- **`:latest`** = **`:git-vca-cuda`** — **FFmpeg git master** (2026-11-27 snapshot, `git-2026-11-27-73de978`) + **VCA** block-analysis filter (CPU) + **`vca_cuda`** (CUDA port, bit-exact with the CPU filter) + **`rist://`** protocol + **CUDA libvmaf** (`libvmaf_cuda`). Built from `../build/` — section 6.
 - **`:9.0.2`** — FFmpeg **9.0.2** (release tarball), sections 1–5 below.
 
 ## Differences from the original jrottenberg/ffmpeg
@@ -66,9 +66,9 @@ docker run --rm --gpus all boris271142/ffmpeg-sm_75_120 \
   -f null -
 ```
 
-### 6. `:git-vca-cuda` variant: FFmpeg git master + VCA / vca_cuda
+### 6. `:git-vca-cuda` variant: FFmpeg git master + VCA / vca_cuda + RIST + CUDA libvmaf
 
-Built from `../build/` — the same Dockerfile base, with `build_ffmpeg_git.sh` replacing the release-tarball step by `git clone --depth 1 https://github.com/FFmpeg/FFmpeg.git` (configure flags identical to sections 1–5). vca_cuda is also compiled into the same single `compute_75` PTX blob, so it JITs across the whole sm_75…sm_120 range.
+Built from `../build/` — the same Dockerfile base, with `build_ffmpeg_git.sh` replacing the release-tarball step by `git clone --depth 1 https://github.com/FFmpeg/FFmpeg.git`. Its configure flags are identical to sections 1–5 (same `--nvccflags`, headers, CUDA libvmaf) plus `--enable-librist`, so it carries **every capability of sections 1–5** — including the CUDA libvmaf of section 5 and the `rist://` protocol of `:9.0.2` — and, like `:9.0.2`, bundles the compat driver (section 5.4) so `ffmpeg` launches in GPU-less containers. vca_cuda is also compiled into the same single `compute_75` PTX blob, so it JITs across the whole sm_75…sm_120 range.
 
 It adds two filters:
 
@@ -123,6 +123,9 @@ docker run --rm --gpus all boris271142/ffmpeg-sm_75_120 \
 docker run --rm boris271142/ffmpeg-sm_75_120:git-vca-cuda -hide_banner -filters 2>/dev/null | grep -E '^\s*\S*\s+vca'
 # -> .S vca        V->V       (null)
 #    .. vca_cuda   V->V       (null)
+
+docker run --rm boris271142/ffmpeg-sm_75_120:git-vca-cuda -hide_banner -protocols 2>/dev/null | grep rist
+# ->  rist
 ```
 
 ## Multi-GPU hosts: how to select a GPU
@@ -184,7 +187,7 @@ Upstream: https://github.com/jrottenberg/ffmpeg (MIT-licensed parts; ffmpeg itse
 ```
 ffmpeg version git-2026-11-27-73de978 Copyright (c) 2000-2026 the FFmpeg developers
 built with gcc 13 (Ubuntu 13.3.0-6ubuntu2~24.04)
-configuration: --disable-debug --disable-doc --disable-ffplay --enable-cuda --enable-cuda-nvcc --nvccflags='-gencode arch=compute_75,code=compute_75 -O2' --enable-cuvid --enable-fontconfig --enable-gpl --enable-libaom --enable-libaribb24 --enable-libass --enable-libbluray --enable-libdav1d --enable-libfdk-aac --enable-libfontconfig --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libkvazaar --enable-libmp3lame --enable-libnpp --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libopus --enable-libsrt --enable-libsvtav1 --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxvid --enable-libzimg --enable-libzmq --enable-nonfree --enable-nvenc --enable-openssl --enable-shared --enable-small --enable-version3 --enable-whisper --extra-cflags='-I/opt/ffmpeg/include -I/opt/ffmpeg/include/ffnvcodec -I/usr/local/cuda/include/ -I/usr/include/x86_64-linux-gnu -I/usr/include/aarch64-linux-gnu' --extra-ldflags='-L/opt/ffmpeg/lib -L/usr/local/cuda/lib64 -L/usr/local/cuda/lib32/ -L/usr/lib/x86_64-linux-gnu -L/usr/lib/aarch64-linux-gnu -L/usr/lib' --extra-ldflags=-L/opt/ffmpeg/lib/aarch64-linux-gnu --extra-ldflags=-L/opt/ffmpeg/lib/x86_64-linux-gnu --extra-libs=-ldl --extra-libs=-lm --extra-libs=-lpthread --ld=g++ --prefix=/opt/ffmpeg
+configuration: --disable-debug --disable-doc --disable-ffplay --enable-cuda --enable-cuda-nvcc --nvccflags='-gencode arch=compute_75,code=compute_75 -O2' --enable-cuvid --enable-fontconfig --enable-gpl --enable-libaom --enable-libaribb24 --enable-libass --enable-libbluray --enable-libdav1d --enable-libfdk-aac --enable-libfontconfig --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libkvazaar --enable-libmp3lame --enable-libnpp --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libopus --enable-libsrt --enable-librist --enable-libsvtav1 --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxvid --enable-libzimg --enable-libzmq --enable-nonfree --enable-nvenc --enable-openssl --enable-shared --enable-small --enable-version3 --enable-whisper --extra-cflags='-I/opt/ffmpeg/include -I/opt/ffmpeg/include/ffnvcodec -I/usr/local/cuda/include/ -I/usr/include/x86_64-linux-gnu -I/usr/include/aarch64-linux-gnu' --extra-ldflags='-L/opt/ffmpeg/lib -L/usr/local/cuda/lib64 -L/usr/local/cuda/lib32/ -L/usr/lib/x86_64-linux-gnu -L/usr/lib/aarch64-linux-gnu -L/usr/lib' --extra-ldflags=-L/opt/ffmpeg/lib/aarch64-linux-gnu --extra-ldflags=-L/opt/ffmpeg/lib/x86_64-linux-gnu --extra-libs=-ldl --extra-libs=-lm --extra-libs=-lpthread --ld=g++ --prefix=/opt/ffmpeg
 libavutil      61. 21.101 / 61. 21.101
 libavcodec     63. 28.100 / 63. 28.100
 libavformat    63. 21.100 / 63. 21.100
