@@ -16,6 +16,22 @@ Every script takes the variant as its first argument:
 ./run-all.sh             # all the test shells, both variants
 ```
 
+## Why both `ex-*` and `0*`?
+
+The same workloads appear in both sets — they serve different jobs:
+
+| | `ex-*.sh` | `0*.sh` |
+|---|---|---|
+| what it is | **usage demo** — does one real job and prints the result (VMAF score, file sizes, stream lines) | **automated check** — the same job as an assertion: prints `PASS`/`FAIL`, exits non-zero on any failure |
+| who it's for | a human who wants the command to copy (the raw command for both variants is in each file's header comment) | a script or CI that wants a green/red signal |
+| how it's run | you: `./ex-vmaf.sh release` or `docker` | `./run-all.sh` — its glob is `0[0-9]-*.sh`, so it never picks up the `ex-*` demos |
+
+Example: `ex-nvenc.sh` runs the NVENC encodes and *shows* the outputs;
+`03-nvenc.sh` runs the same encodes and *verifies* them (decodes back,
+checks the geometry). A pure demo always exits 0, which makes it a bad CI
+check; a PASS/FAIL harness with exit codes and `ok`/`bad` accounting is a
+bad copy-paste example — hence the split.
+
 ## Usage examples (`ex-*.sh`)
 
 Runnable demos — each performs one real workload and prints the result.
