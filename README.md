@@ -96,6 +96,10 @@ docker run --rm --gpus all -e CUDA_VISIBLE_DEVICES=<GPU-UUID> \
 
 Everything else is identical: same options, same CSV format. Notes: `vca_cuda` defers CUDA context creation to the first frame (the hwctx is only known then), does not support `yuview` (init error), and accepts but ignores `simd`.
 
+**References.**
+- [VCA-FFmpeg](https://github.com/cd-athena/VCA-FFmpeg) — the project this filter is based on (upstream bugs fixed here: [issue 2](https://github.com/cd-athena/VCA-FFmpeg/issues/2)).
+- H. Amirpour, M. Skipenko, C. Timmerer, ["VCA-FFmpeg: A FFmpeg Filter for Video Complexity Analysis"](https://dl.acm.org/doi/epdf/10.1145/3767308.3834752), *Proceedings of the 34th ACM International Conference on Multimedia (MM '26)*, Rio de Janeiro, 2026, pp. 17100–17104.
+
 ### 7. Static build: one self-contained binary, no Docker
 
 The `:latest` feature set — FFmpeg git master (2026-11-27 snapshot, `git-2026-11-27-fdc95bc`) + **VCA** (`vca`) + **`vca_cuda`** (bit-exact CUDA port) + **CUDA libvmaf** (`libvmaf_cuda`) + **RIST** + **SRT** + NVENC/cuvid/NPP + the full codec set — linked into a **single static binary** (~104 MB). Published as the [static-v1 release](https://github.com/suedenglehem/jrottenberg-ffmpeg-sm_75_120/releases/tag/static-v1): `ffmpeg-static-x86_64-linux-gnu.zip` (56 MB, `SHA256SUMS` for all 194 files inside).
