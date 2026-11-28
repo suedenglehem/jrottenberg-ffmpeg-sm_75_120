@@ -217,7 +217,7 @@ Notes:
 | `download_tarballs.sh`, `generate-source-of-truth-ffmpeg-versions.py`, `install_ffmpeg.sh` | unmodified from upstream |
 | `../build/Dockerfile`, `../build/build_ffmpeg_git.sh`, `../build/VCA-FFmpeg/` | `:git-vca-cuda` variant (git master + VCA + vca_cuda, section 6) |
 | `../build/static.Dockerfile`, `../build/build_static*.sh`, `../build/stage_static.sh`, `../build/release_static.sh` | static build (section 7) |
-| `../examples/` | test shells (VCA, VMAF, NVENC, CUDA filters, HDR) with release-binary and docker-image variants |
+| `examples/` | usage demos (`ex-*.sh`) + test shells (`0*.sh`) — VCA, VMAF, NVENC, CUDA filters, HDR, AV1+SCTE-35, RIST — each with release-binary and docker-image variants |
 
 Upstream: https://github.com/jrottenberg/ffmpeg (MIT-licensed parts; ffmpeg itself is LGPL/GPL with `--enable-gpl --enable-nonfree` components as in the original image).
 
