@@ -7,6 +7,8 @@ Built image: `boris271142/ffmpeg-sm_75_120` (Docker Hub):
 - **`:latest`** = **`:git-vca-cuda`** — **FFmpeg git master** (2026-11-27 snapshot, `git-2026-11-27-73de978`) + **VCA** block-analysis filter (CPU) + **`vca_cuda`** (CUDA port, bit-exact with the CPU filter) + **`rist://`** protocol + **CUDA libvmaf** (`libvmaf_cuda`). Built from `../build/` — section 6.
 - **`:9.0.2`** — FFmpeg **9.0.2** (release tarball), sections 1–5 below.
 
+Static build, no Docker: the `:latest` feature set (incl. **VCA**/`vca_cuda`) in one self-contained binary — section 7, published as the [static-v1 release](https://github.com/suedenglehem/jrottenberg-ffmpeg-sm_75_120/releases/tag/static-v1).
+
 ## Differences from the original jrottenberg/ffmpeg
 
 ### 1. CUDA base image: `12.6.2` → `12.8.1`
@@ -94,6 +96,30 @@ docker run --rm --gpus all -e CUDA_VISIBLE_DEVICES=<GPU-UUID> \
 
 Everything else is identical: same options, same CSV format. Notes: `vca_cuda` defers CUDA context creation to the first frame (the hwctx is only known then), does not support `yuview` (init error), and accepts but ignores `simd`.
 
+### 7. Static build: one self-contained binary, no Docker
+
+The `:latest` feature set — FFmpeg git master (2026-11-27 snapshot, `git-2026-11-27-fdc95bc`) + **VCA** (`vca`) + **`vca_cuda`** (bit-exact CUDA port) + **CUDA libvmaf** (`libvmaf_cuda`) + **RIST** + **SRT** + NVENC/cuvid/NPP + the full codec set — linked into a **single static binary** (~104 MB). Published as the [static-v1 release](https://github.com/suedenglehem/jrottenberg-ffmpeg-sm_75_120/releases/tag/static-v1): `ffmpeg-static-x86_64-linux-gnu.zip` (56 MB, `SHA256SUMS` for all 194 files inside).
+
+**Linking model.** Static against *every* third-party library; dynamic only against the system glibc family + `libstdc++`/`libgcc_s` + `libcuda.so.1` — the NVIDIA driver is kernel-module-backed and `.so`-only on Linux, so it cannot be static-linked. The zip bundles a CUDA 12.8 compat `libcuda.so.1` in `lib/`, resolved through the embedded `$ORIGIN/lib` RUNPATH — no `LD_LIBRARY_PATH` needed to launch. On a host whose driver is newer than the bundled compat, let the host driver win with `export LD_LIBRARY_PATH=/usr/lib/x86-64-linux-gnu` (a no-op inside containers, where the nvidia runtime mounts the host driver at exactly that path).
+
+```bash
+unzip ffmpeg-static-x86_64-linux-gnu.zip -d /opt/ffmpeg-static
+
+# VCA analysis — CPU (no GPU needed) and GPU (bit-exact CSVs):
+/opt/ffmpeg-static/ffmpeg -i in.mp4 -vf vca=file=vca.csv -f null -
+CUDA_VISIBLE_DEVICES=<GPU-UUID> \
+/opt/ffmpeg-static/ffmpeg -i in.mp4 -vf hwupload_cuda,vca_cuda=file=vca_gpu.csv -f null -
+
+# GPU VMAF — the default model is embedded in the binary, works from any cwd:
+/opt/ffmpeg-static/ffmpeg -i dist.mp4 -i ref.mp4 -lavfi \
+  "[0:v]hwupload_cuda[ref];[1:v]hwupload_cuda[dis];[ref][dis]libvmaf_cuda" \
+  -loglevel info -f null -
+# custom model files live in share/libvmaf/model/ (e.g. vmaf_v0.6.1.json),
+# passed as:  libvmaf_cuda=model=path=/full/path/vmaf_v0.6.1.json
+```
+
+Verified on an RTX 3080 Ti: `vca`/`vca_cuda` bit-exact against the `:git-vca-cuda` image's outputs, `libvmaf_cuda` identity score identical for the embedded and the staged model, `h264_nvenc` encodes, NEEDED = exactly the six allowed entries + RUNPATH `$ORIGIN/lib`, all 194 staged files match their SHA256.
+
 ## Build
 
 ```bash
@@ -105,6 +131,15 @@ The `:git-vca-cuda` variant (section 6) builds from `../build/`:
 ```bash
 cd ../build
 docker build -t boris271142/ffmpeg-sm_75_120:git-vca-cuda .
+```
+
+The static build (section 7) builds from `../build/`:
+
+```bash
+cd ../build
+./build_static.sh     # docker build + stage into ./build/static/
+./verify_static.sh    # staticness + features + GPU checks
+./release_static.sh   # publish (auto-increments static-vN; needs GITHUB_TOKEN)
 ```
 
 ## Verify
@@ -177,6 +212,8 @@ Notes:
 | `build_source.sh` | patched: `--nvccflags` added to ffmpeg's `./configure` |
 | `download_tarballs.sh`, `generate-source-of-truth-ffmpeg-versions.py`, `install_ffmpeg.sh` | unmodified from upstream |
 | `../build/Dockerfile`, `../build/build_ffmpeg_git.sh`, `../build/VCA-FFmpeg/` | `:git-vca-cuda` variant (git master + VCA + vca_cuda, section 6) |
+| `../build/static.Dockerfile`, `../build/build_static*.sh`, `../build/stage_static.sh`, `../build/release_static.sh` | static build (section 7) |
+| `../examples/` | test shells (VCA, VMAF, NVENC, CUDA filters, HDR) with release-binary and docker-image variants |
 
 Upstream: https://github.com/jrottenberg/ffmpeg (MIT-licensed parts; ffmpeg itself is LGPL/GPL with `--enable-gpl --enable-nonfree` components as in the original image).
 
