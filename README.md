@@ -6,8 +6,6 @@ Built image: `boris271142/ffmpeg-sm_75_120` (Docker Hub) — only **`:latest`** 
 
 - **`:latest`** — **FFmpeg git master** (2026-11-27 snapshot, `git-2026-11-27-73de978`) + **VCA** block-analysis filter (CPU) + **`vca_cuda`** (CUDA port, bit-exact with the CPU filter) + **`rist://`** protocol + **CUDA libvmaf** (`libvmaf_cuda`). Built from `../build/` — section 6.
 
-(The earlier Hub tags `:git-vca-cuda`, `:win-git-vca-cuda` and `:9.0.2` were removed 2026-11-30; the sections 1–5 recipe below reproduces the 9.0.2 image.)
-
 Static build, no Docker: the `:latest` feature set (incl. **VCA**/`vca_cuda`) in one self-contained binary — section 7, published as the [static-v1 release](https://github.com/suedenglehem/jrottenberg-ffmpeg-sm_75_120/releases/tag/static-v1).
 
 ## Differences from the original jrottenberg/ffmpeg
@@ -71,7 +69,7 @@ docker run --rm --gpus all boris271142/ffmpeg-sm_75_120 \
 
 ### 6. `:latest` variant: FFmpeg git master + VCA / vca_cuda + RIST + CUDA libvmaf
 
-Built from `../build/` — the same Dockerfile base, with `build_ffmpeg_git.sh` replacing the release-tarball step by `git clone --depth 1 https://github.com/FFmpeg/FFmpeg.git`. Its configure flags are identical to sections 1–5 (same `--nvccflags`, headers, CUDA libvmaf) plus `--enable-librist`, so it carries **every capability of sections 1–5** — including the CUDA libvmaf of section 5 and the `rist://` protocol of `:9.0.2` — and, like `:9.0.2`, bundles the compat driver (section 5.4) so `ffmpeg` launches in GPU-less containers. vca_cuda is also compiled into the same single `compute_75` PTX blob, so it JITs across the whole sm_75…sm_120 range.
+Built from `../build/` — the same Dockerfile base, with `build_ffmpeg_git.sh` replacing the release-tarball step by `git clone --depth 1 https://github.com/FFmpeg/FFmpeg.git`. Its configure flags are identical to sections 1–5 (same `--nvccflags`, headers, CUDA libvmaf) plus `--enable-librist`, so it carries **every capability of sections 1–5** — including the CUDA libvmaf of section 5 and the `rist://` protocol — and bundles the compat driver (section 5.4) so `ffmpeg` launches in GPU-less containers. vca_cuda is also compiled into the same single `compute_75` PTX blob, so it JITs across the whole sm_75…sm_120 range.
 
 It adds two filters:
 
@@ -128,7 +126,7 @@ Verified on an RTX 3080 Ti: `vca`/`vca_cuda` bit-exact against the `:latest` ima
 ## Build
 
 ```bash
-docker build -t boris271142/ffmpeg-sm_75_120:9.0.2 .
+docker build -t boris271142/ffmpeg-sm_75_120:local .
 ```
 
 The `:latest` variant (section 6) builds from `../build/`:
@@ -240,5 +238,3 @@ libswresample   7.  7.100 /  7.  7.100
 
 Exiting with exit code 0
 ```
-
-`:9.0.2` prints the same configuration with `ffmpeg version 9.0.2` and the corresponding 9.0.2 lib versions (`61.1.102` / `63.1.102` / `12.1.102` / `10.1.102` / `7.1.102`).
