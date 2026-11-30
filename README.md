@@ -2,10 +2,11 @@
 
 Custom build of [jrottenberg/ffmpeg](https://github.com/jrottenberg/ffmpeg) (NVIDIA variant, `docker-images/9.0/nvidia2404`) tuned so the CUDA stack covers GPUs from **Turing (sm_75) through Blackwell (sm_120)**.
 
-Built image: `boris271142/ffmpeg-sm_75_120` (Docker Hub):
+Built image: `boris271142/ffmpeg-sm_75_120` (Docker Hub) — only **`:latest`** is published:
 
-- **`:latest`** = **`:git-vca-cuda`** — **FFmpeg git master** (2026-11-27 snapshot, `git-2026-11-27-73de978`) + **VCA** block-analysis filter (CPU) + **`vca_cuda`** (CUDA port, bit-exact with the CPU filter) + **`rist://`** protocol + **CUDA libvmaf** (`libvmaf_cuda`). Built from `../build/` — section 6.
-- **`:9.0.2`** — FFmpeg **9.0.2** (release tarball), sections 1–5 below.
+- **`:latest`** — **FFmpeg git master** (2026-11-27 snapshot, `git-2026-11-27-73de978`) + **VCA** block-analysis filter (CPU) + **`vca_cuda`** (CUDA port, bit-exact with the CPU filter) + **`rist://`** protocol + **CUDA libvmaf** (`libvmaf_cuda`). Built from `../build/` — section 6.
+
+(The earlier Hub tags `:git-vca-cuda`, `:win-git-vca-cuda` and `:9.0.2` were removed 2026-11-30; the sections 1–5 recipe below reproduces the 9.0.2 image.)
 
 Static build, no Docker: the `:latest` feature set (incl. **VCA**/`vca_cuda`) in one self-contained binary — section 7, published as the [static-v1 release](https://github.com/suedenglehem/jrottenberg-ffmpeg-sm_75_120/releases/tag/static-v1).
 
@@ -68,7 +69,7 @@ docker run --rm --gpus all boris271142/ffmpeg-sm_75_120 \
   -f null -
 ```
 
-### 6. `:git-vca-cuda` variant: FFmpeg git master + VCA / vca_cuda + RIST + CUDA libvmaf
+### 6. `:latest` variant: FFmpeg git master + VCA / vca_cuda + RIST + CUDA libvmaf
 
 Built from `../build/` — the same Dockerfile base, with `build_ffmpeg_git.sh` replacing the release-tarball step by `git clone --depth 1 https://github.com/FFmpeg/FFmpeg.git`. Its configure flags are identical to sections 1–5 (same `--nvccflags`, headers, CUDA libvmaf) plus `--enable-librist`, so it carries **every capability of sections 1–5** — including the CUDA libvmaf of section 5 and the `rist://` protocol of `:9.0.2` — and, like `:9.0.2`, bundles the compat driver (section 5.4) so `ffmpeg` launches in GPU-less containers. vca_cuda is also compiled into the same single `compute_75` PTX blob, so it JITs across the whole sm_75…sm_120 range.
 
@@ -83,7 +84,7 @@ ffmpeg -i in.mkv -vf "vca=blocksize=32:lowpass=1:file=vca.csv" -f null -
 
 # GPU (upload the frames first; options and CSV are otherwise identical):
 docker run --rm --gpus all -e CUDA_VISIBLE_DEVICES=<GPU-UUID> \
-  -v "$PWD:/media" boris271142/ffmpeg-sm_75_120:git-vca-cuda \
+  -v "$PWD:/media" boris271142/ffmpeg-sm_75_120:latest \
   -i /media/in.mkv \
   -vf "hwupload_cuda,vca_cuda=blocksize=32:lowpass=1:file=/media/vca.csv" \
   -f null -
@@ -122,7 +123,7 @@ CUDA_VISIBLE_DEVICES=<GPU-UUID> \
 # passed as:  libvmaf_cuda=model=path=/full/path/vmaf_v0.6.1.json
 ```
 
-Verified on an RTX 3080 Ti: `vca`/`vca_cuda` bit-exact against the `:git-vca-cuda` image's outputs, `libvmaf_cuda` identity score identical for the embedded and the staged model, `h264_nvenc` encodes, NEEDED = exactly the six allowed entries + RUNPATH `$ORIGIN/lib`, all 194 staged files match their SHA256.
+Verified on an RTX 3080 Ti: `vca`/`vca_cuda` bit-exact against the `:latest` image's outputs, `libvmaf_cuda` identity score identical for the embedded and the staged model, `h264_nvenc` encodes, NEEDED = exactly the six allowed entries + RUNPATH `$ORIGIN/lib`, all 194 staged files match their SHA256.
 
 ## Build
 
@@ -130,11 +131,11 @@ Verified on an RTX 3080 Ti: `vca`/`vca_cuda` bit-exact against the `:git-vca-cud
 docker build -t boris271142/ffmpeg-sm_75_120:9.0.2 .
 ```
 
-The `:git-vca-cuda` variant (section 6) builds from `../build/`:
+The `:latest` variant (section 6) builds from `../build/`:
 
 ```bash
 cd ../build
-docker build -t boris271142/ffmpeg-sm_75_120:git-vca-cuda .
+docker build -t boris271142/ffmpeg-sm_75_120:latest .
 ```
 
 The static build (section 7) builds from `../build/`:
@@ -159,11 +160,11 @@ docker run --rm --gpus all boris271142/ffmpeg-sm_75_120 \
   -f lavfi -i testsrc=duration=1:size=320x240:rate=30 \
   -vf "hwupload_cuda,scale_cuda=w=160:h=120" -f null -
 
-docker run --rm boris271142/ffmpeg-sm_75_120:git-vca-cuda -hide_banner -filters 2>/dev/null | grep -E '^\s*\S*\s+vca'
+docker run --rm boris271142/ffmpeg-sm_75_120:latest -hide_banner -filters 2>/dev/null | grep -E '^\s*\S*\s+vca'
 # -> .S vca        V->V       (null)
 #    .. vca_cuda   V->V       (null)
 
-docker run --rm boris271142/ffmpeg-sm_75_120:git-vca-cuda -hide_banner -protocols 2>/dev/null | grep rist
+docker run --rm boris271142/ffmpeg-sm_75_120:latest -hide_banner -protocols 2>/dev/null | grep rist
 # ->  rist
 ```
 
@@ -215,7 +216,7 @@ Notes:
 | `Dockerfile` | patched from `docker-images/9.0/nvidia2404/Dockerfile` (CUDA 12.8.1, `-j24`, headers 13.1.15.0) |
 | `build_source.sh` | patched: `--nvccflags` added to ffmpeg's `./configure` |
 | `download_tarballs.sh`, `generate-source-of-truth-ffmpeg-versions.py`, `install_ffmpeg.sh` | unmodified from upstream |
-| `../build/Dockerfile`, `../build/build_ffmpeg_git.sh`, `../build/VCA-FFmpeg/` | `:git-vca-cuda` variant (git master + VCA + vca_cuda, section 6) |
+| `../build/Dockerfile`, `../build/build_ffmpeg_git.sh`, `../build/VCA-FFmpeg/` | `:latest` variant (git master + VCA + vca_cuda, section 6) |
 | `../build/static.Dockerfile`, `../build/build_static*.sh`, `../build/stage_static.sh`, `../build/release_static.sh` | static build (section 7) |
 | `examples/` | usage demos (`ex-*.sh`) + test shells (`0*.sh`) — VCA, VMAF, NVENC, CUDA filters, HDR, AV1+SCTE-35, RIST — each with release-binary and docker-image variants |
 
@@ -223,7 +224,7 @@ Upstream: https://github.com/jrottenberg/ffmpeg (MIT-licensed parts; ffmpeg itse
 
 ## `ffmpeg -version` output
 
-`:git-vca-cuda` (FFmpeg git master, 2026-11-27 snapshot):
+`:latest` (FFmpeg git master, 2026-11-27 snapshot):
 
 ```
 ffmpeg version git-2026-11-27-73de978 Copyright (c) 2000-2026 the FFmpeg developers
