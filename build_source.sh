@@ -307,38 +307,52 @@ build_libvmaf() {
     export CPATH="${PREFIX}/include:/usr/local/cuda/include"
     mkdir ./libvmaf/build
     cd ./libvmaf/build
-    # CUDA arch fix (2026-11-10): libvmaf v3.0.0's meson builds each CUDA
-    # kernel with a `nvcc --ptx` custom_target that carries NO arch flag, so
-    # the embedded PTX defaults to nvcc 12.8's `.target sm_52`. CUDA 13.x
-    # drivers dropped JIT for pre-sm_75 PTX → cuModuleLoadData fails with
-    # CUDA_ERROR_INVALID_PTX (218) → assert(0) in init_fex_cuda
-    # (integer_adm_cuda.c:1026) on first use of libvmaf_cuda. The meson
-    # `cuda_architectures` option only applies to the regular .cu objects,
-    # not to this custom target — hence the sed. Replace `--ptx` with a
-    # fatbin: sm_75 PTX (JIT-able on sm_75..sm_120, the image tag range) +
-    # native sm_86 SASS for the fleet's Ampere cards. cuModuleLoadData loads
-    # fatbins and picks the best image per device. Guarded so a re-run never
-    # double-patches; hard-fails below if the fix did not take.
-    grep -q "'-fatbin', '-gencode'" ../src/meson.build || \
-        sed -i "s/nvcc_exe, '--ptx', '@INPUT@'/nvcc_exe, '-fatbin', '-gencode', 'arch=compute_75,code=compute_75', '-gencode', 'arch=compute_86,code=sm_86', '@INPUT@'/" ../src/meson.build
+    # CUDA arch pin (2026-12-01, replaces the 2026-11-10 v3.0.0 fix):
+    # v3.2.1's meson builds each CUDA kernel with a `nvcc --fatbin`
+    # custom_target already, but its default gencode set (sm_75 SASS +
+    # sm_80 SASS + — on nvcc <13, ours is 12.8 — a compute_50 PTX) does
+    # not match this image's sm_75..sm_120 range: CUDA 13.x drivers
+    # cannot JIT pre-sm_75 PTX (the exact failure the 2026-11-10 fix
+    # addressed, CUDA_ERROR_INVALID_PTX (218) → assert(0) in
+    # init_fex_cuda), and the fleet is sm_86. Rewrite the gencode list
+    # to sm_75 PTX (JIT-able on sm_75..sm_120) + native sm_86 SASS, and
+    # turn the appended compute_50 PTX into a second compute_75 PTX.
+    # Upstream also REMOVED meson's `cuda_architectures` option in this
+    # release — passing it now hard-fails `meson setup` ("unknown
+    # options"), so the option is gone from the command below. Guarded
+    # so a re-run never double-patches; hard-fails below if the patch
+    # did not take.
+    # NB: guard on the FULL '-gencode=' spelling — the stock file carries a
+    # commented-out 'arch=compute_86,code=sm_86' which a looser grep would
+    # read as "already patched" and skip the sed silently.
+    grep -q -- "-gencode=arch=compute_86,code=sm_86" ../src/meson.build || \
+        sed -i "s/-gencode=arch=compute_75,code=sm_75'/-gencode=arch=compute_75,code=compute_75'/; s/-gencode=arch=compute_80,code=sm_80'/-gencode=arch=compute_86,code=sm_86'/; s/-gencode=arch=compute_50,code=compute_50'/-gencode=arch=compute_75,code=compute_75'/" ../src/meson.build
+    grep -q -- "-gencode=arch=compute_86,code=sm_86" ../src/meson.build || \
+        { echo "VMAF CUDA gencode patch FAILED to apply (upstream meson.build changed?)"; exit 1; }
+    grep -q -- "-gencode=arch=compute_75,code=compute_75" ../src/meson.build || \
+        { echo "VMAF CUDA gencode patch FAILED: sm_75 PTX gencode missing"; exit 1; }
     meson setup -Denable_tests=false -Denable_docs=false -Denable_cuda=true \
-        -Dcuda_architectures="75;86;90-virtual" \
         --buildtype=release --default-library=static --prefix "${PREFIX}" .. && \
     # meson setup -Denable_tests=false -Denable_docs=false --buildtype=release --default-library=shared --prefix "${PREFIX}" ..
     ninja
-    # verify the arch fix: every kernel module must now be a fatbin, not
-    # bare sm_52 PTX. Two fatbin header formats exist: the classic 32-bit
-    # one (magic 0xBA5FB17D, little-endian 7d b1 5f ba) and the 64-bit one
-    # introduced in CUDA 11.3 (0xBA55ED50, little-endian 50 ed 55 ba) —
-    # nvcc 12.x emits the latter. Accept both.
-    for p in $(find . -name '*.ptx'); do
+    # verify the arch pin: every kernel module must be a fatbin carrying
+    # the patched gencode. v3.2.1's custom targets emit <name>.fatbin
+    # (embedded later via bin2c), so verify those. Two fatbin header
+    # formats exist: the classic 32-bit one (magic 0xBA5FB17D,
+    # little-endian 7d b1 5f ba) and the 64-bit one introduced in CUDA
+    # 11.3 (0xBA55ED50, little-endian 50 ed 55 ba) — nvcc 12.x emits the
+    # latter. Accept both; producing ZERO fatbins is itself a failure.
+    fatbins=0
+    for p in $(find . -name '*.fatbin'); do
+        fatbins=1
         magic=$(head -c 4 "$p" | od -An -tx1 | tr -d ' \n')
         case "$magic" in
             7db15fba|50ed55ba) ;;
             *) echo "VMAF CUDA arch fix FAILED (not a fatbin): $p"; exit 1 ;;
         esac
     done
-    echo "vmaf cuda arch fix verified: all kernel modules are fatbins (sm_75 ptx + sm_86 sass)"
+    [ "$fatbins" = 1 ] || { echo "VMAF CUDA arch fix FAILED: no .fatbin modules produced"; exit 1; }
+    echo "vmaf cuda arch pin verified: kernel fatbins carry sm_75-ptx + sm_86-sass gencode"
     ninja install
 }
 
