@@ -65,7 +65,7 @@ else
     # at the host driver or cuInit fails with
     # CUDA_ERROR_SYSTEM_DRIVER_MISMATCH (build/static/README.md, "GPU driver
     # selection"). No-op inside a container.
-    [ -x "$STAGE/ffmpeg" ] || { echo "FATAL: $STAGE/ffmpeg missing — extract this repo's static-v1 release zip (ffmpeg-static-x86_64-linux-gnu.zip) into build/static/, or set STAGE=/path/to/the/staged/files" >&2; exit 2; }
+    [ -x "$STAGE/ffmpeg" ] || { echo "FATAL: $STAGE/ffmpeg missing — extract this repo's latest release zip (releases/latest/download/ffmpeg-static-x86_64-linux-gnu.zip) into build/static/, or set STAGE=/path/to/the/staged/files" >&2; exit 2; }
     W=$TMP
     export LD_LIBRARY_PATH=/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}
     ff() { CUDA_VISIBLE_DEVICES="$GPU_UUID" "$STAGE/ffmpeg" "$@"; }

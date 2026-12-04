@@ -4,9 +4,9 @@ Custom build of [jrottenberg/ffmpeg](https://github.com/jrottenberg/ffmpeg) (NVI
 
 Built image: `boris271142/ffmpeg-sm_75_120` (Docker Hub) — only **`:latest`** is published:
 
-- **`:latest`** — **FFmpeg git master** (2026-11-27 snapshot, `git-2026-11-27-73de978`) + **VCA** block-analysis filter (CPU) + **`vca_cuda`** (CUDA port, bit-exact with the CPU filter) + **`rist://`** protocol + **CUDA libvmaf** (`libvmaf_cuda`). Built from `../build/` — section 6.
+- **`:latest`** — **FFmpeg git master** (2026-12-03 snapshot, `git-2026-12-03-2c28a8c`) + **VCA** block-analysis filter (CPU) + **`vca_cuda`** (CUDA port, bit-exact with the CPU filter) + **`rist://`** protocol + **CUDA libvmaf** (`libvmaf_cuda`) + extended codec set — **AVS2**, **MPEG-5 EVC**, **DVB teletext**, **JPEG XS**, **H.266/VVC**, **xHE-AAC** (section 6). Built from `../build/` — section 6.
 
-Static build, no Docker: the `:latest` feature set (incl. **VCA**/`vca_cuda`) in one self-contained binary — section 7, published as the [static-v1 release](https://github.com/suedenglehem/jrottenberg-ffmpeg-sm_75_120/releases/tag/static-v1).
+Static build, no Docker: the `:latest` feature set (incl. **VCA**/`vca_cuda`) in self-contained `ffmpeg`/`ffprobe`/`ffplay` binaries — section 7, published on the [releases page](https://github.com/suedenglehem/jrottenberg-ffmpeg-sm_75_120/releases/latest) as the `ffmpeg-static-x86_64-linux-gnu.zip` asset.
 
 ## Differences from the original jrottenberg/ffmpeg
 
@@ -69,7 +69,7 @@ docker run --rm --gpus all boris271142/ffmpeg-sm_75_120 \
 
 ### 6. `:latest` variant: FFmpeg git master + VCA / vca_cuda + RIST + CUDA libvmaf
 
-Built from `../build/` — the same Dockerfile base, with `build_ffmpeg_git.sh` replacing the release-tarball step by `git clone --depth 1 https://github.com/FFmpeg/FFmpeg.git`. Its configure flags are identical to sections 1–5 (same `--nvccflags`, headers, CUDA libvmaf) plus `--enable-librist`, so it carries **every capability of sections 1–5** — including the CUDA libvmaf of section 5 and the `rist://` protocol — and bundles the compat driver (section 5.4) so `ffmpeg` launches in GPU-less containers. vca_cuda is also compiled into the same single `compute_75` PTX blob, so it JITs across the whole sm_75…sm_120 range.
+Built from `../build/` — the same Dockerfile base, with `build_ffmpeg_git.sh` replacing the release-tarball step by `git clone --depth 1 https://github.com/FFmpeg/FFmpeg.git`. Its configure flags are identical to sections 1–5 (same `--nvccflags`, headers, CUDA libvmaf) plus `--enable-librist`, so it carries **every capability of sections 1–5** — including the CUDA libvmaf of section 5 and the `rist://` protocol — and bundles the compat driver (section 5.4) so `ffmpeg` launches in GPU-less containers. vca_cuda is also compiled into the same single `compute_75` PTX blob, so it JITs across the whole sm_75…sm_120 range. As of the 2026-12-03 snapshot the codec set is extended with six libraries — **davs2** (AVS2 decode), **xevd** (MPEG-5 EVC decode), **zvbi** (DVB teletext decode), **fdk-xhe-aac** (xHE-AAC encode; fdk-aac 3.0.0 replaces the distro 2.0.2), **SVT-JPEG-XS** (JPEG XS encode+decode), **vvenc** (H.266/VVC encode).
 
 It adds two filters:
 
@@ -101,7 +101,7 @@ Everything else is identical: same options, same CSV format. Notes: `vca_cuda` d
 
 ### 7. Static build: one self-contained binary, no Docker
 
-The `:latest` feature set — FFmpeg git master (2026-11-27 snapshot, `git-2026-11-27-fdc95bc`) + **VCA** (`vca`) + **`vca_cuda`** (bit-exact CUDA port) + **CUDA libvmaf** (`libvmaf_cuda`) + **RIST** + **SRT** + NVENC/cuvid/NPP + the full codec set — linked into a **single static binary** (~104 MB). Published as the [static-v1 release](https://github.com/suedenglehem/jrottenberg-ffmpeg-sm_75_120/releases/tag/static-v1): `ffmpeg-static-x86_64-linux-gnu.zip` (56 MB, `SHA256SUMS` for all 194 files inside).
+The `:latest` feature set — FFmpeg git master (2026-12-03 snapshot, `git-2026-12-03-2c28a8c`) + **VCA** (`vca`) + **`vca_cuda`** (bit-exact CUDA port) + **CUDA libvmaf** (`libvmaf_cuda`) + **RIST** + **SRT** + NVENC/cuvid/NPP + the extended codec set (section 6) — linked into **three static tools** (`ffmpeg`, `ffprobe`, `ffplay`; ~112 MB each). Published on the [releases page](https://github.com/suedenglehem/jrottenberg-ffmpeg-sm_75_120/releases/latest) (`releases/latest/download/ffmpeg-static-x86_64-linux-gnu.zip`, 145 MB, `SHA256SUMS` for all 216 files inside).
 
 **Linking model.** Static against *every* third-party library; dynamic only against the system glibc family + `libstdc++`/`libgcc_s` + `libcuda.so.1` — the NVIDIA driver is kernel-module-backed and `.so`-only on Linux, so it cannot be static-linked. The zip bundles a CUDA 12.8 compat `libcuda.so.1` in `lib/`, resolved through the embedded `$ORIGIN/lib` RUNPATH — no `LD_LIBRARY_PATH` needed to launch. On a host whose driver is newer than the bundled compat, let the host driver win with `export LD_LIBRARY_PATH=/usr/lib/x86-64-linux-gnu` (a no-op inside containers, where the nvidia runtime mounts the host driver at exactly that path).
 
@@ -121,7 +121,7 @@ CUDA_VISIBLE_DEVICES=<GPU-UUID> \
 # passed as:  libvmaf_cuda=model=path=/full/path/vmaf_v0.6.1.json
 ```
 
-Verified on an RTX 3080 Ti: `vca`/`vca_cuda` bit-exact against the `:latest` image's outputs, `libvmaf_cuda` identity score identical for the embedded and the staged model, `h264_nvenc` encodes, NEEDED = exactly the six allowed entries + RUNPATH `$ORIGIN/lib`, all 194 staged files match their SHA256.
+Verified on an RTX 3080 Ti: `vca`/`vca_cuda` bit-exact against the `:latest` image's outputs, `libvmaf_cuda` identity score identical for the embedded and the staged model, `h264_nvenc` encodes, the codec round-trips run (`libvvenc`/VVC via Matroska, xHE-AAC; JPEG XS encode-to-null — upstream master registers no container muxer for it yet), NEEDED = exactly the six allowed entries + RUNPATH `$ORIGIN/lib`, all 216 staged files match their SHA256.
 
 ## Build
 
@@ -222,15 +222,15 @@ Upstream: https://github.com/jrottenberg/ffmpeg (MIT-licensed parts; ffmpeg itse
 
 ## `ffmpeg -version` output
 
-`:latest` (FFmpeg git master, 2026-11-27 snapshot):
+`:latest` (FFmpeg git master, 2026-12-03 snapshot):
 
 ```
-ffmpeg version git-2026-11-27-73de978 Copyright (c) 2000-2026 the FFmpeg developers
+ffmpeg version git-2026-12-03-2c28a8c Copyright (c) 2000-2026 the FFmpeg developers
 built with gcc 13 (Ubuntu 13.3.0-6ubuntu2~24.04)
-configuration: --disable-debug --disable-doc --disable-ffplay --enable-cuda --enable-cuda-nvcc --nvccflags='-gencode arch=compute_75,code=compute_75 -O2' --enable-cuvid --enable-fontconfig --enable-gpl --enable-libaom --enable-libaribb24 --enable-libass --enable-libbluray --enable-libdav1d --enable-libfdk-aac --enable-libfontconfig --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libkvazaar --enable-libmp3lame --enable-libnpp --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libopus --enable-libsrt --enable-librist --enable-libsvtav1 --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxvid --enable-libzimg --enable-libzmq --enable-nonfree --enable-nvenc --enable-openssl --enable-shared --enable-small --enable-version3 --enable-whisper --extra-cflags='-I/opt/ffmpeg/include -I/opt/ffmpeg/include/ffnvcodec -I/usr/local/cuda/include/ -I/usr/include/x86_64-linux-gnu -I/usr/include/aarch64-linux-gnu' --extra-ldflags='-L/opt/ffmpeg/lib -L/usr/local/cuda/lib64 -L/usr/local/cuda/lib32/ -L/usr/lib/x86_64-linux-gnu -L/usr/lib/aarch64-linux-gnu -L/usr/lib' --extra-ldflags=-L/opt/ffmpeg/lib/aarch64-linux-gnu --extra-ldflags=-L/opt/ffmpeg/lib/x86_64-linux-gnu --extra-libs=-ldl --extra-libs=-lm --extra-libs=-lpthread --ld=g++ --prefix=/opt/ffmpeg
-libavutil      61. 21.101 / 61. 21.101
-libavcodec     63. 28.100 / 63. 28.100
-libavformat    63. 21.100 / 63. 21.100
+configuration: --disable-debug --disable-doc --disable-ffplay --enable-cuda --enable-cuda-nvcc --nvccflags='-gencode arch=compute_75,code=compute_75 -O2' --enable-cuvid --enable-fontconfig --enable-gpl --enable-libaom --enable-libaribb24 --enable-libass --enable-libbluray --enable-libdav1d --enable-libdavs2 --enable-libfdk-aac --enable-libfdk-xhe-aac --enable-libfontconfig --enable-libfreetype --enable-libfribidi --enable-libharfbuzz --enable-libkvazaar --enable-libmp3lame --enable-libnpp --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libopus --enable-libsrt --enable-librist --enable-libsvtav1 --enable-libsvtjpegxs --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libvvenc --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxevd --enable-libxvid --enable-libzimg --enable-libzmq --enable-libzvbi --enable-nonfree --enable-nvenc --enable-openssl --enable-shared --enable-small --enable-version3 --enable-whisper --extra-cflags='-I/opt/ffmpeg/include -I/opt/ffmpeg/include/ffnvcodec -I/usr/local/cuda/include/ -I/usr/include/x86_64-linux-gnu -I/usr/include/aarch64-linux-gnu' --extra-ldflags='-L/opt/ffmpeg/lib -L/usr/local/cuda/lib64 -L/usr/local/cuda/lib32/ -L/usr/lib/x86_64-linux-gnu -L/usr/lib/aarch64-linux-gnu -L/usr/lib' --extra-ldflags=-L/opt/ffmpeg/lib/aarch64-linux-gnu --extra-ldflags=-L/opt/ffmpeg/lib/x86_64-linux-gnu --extra-libs=-ldl --extra-libs=-lm --extra-libs=-lpthread --ld=g++ --prefix=/opt/ffmpeg
+libavutil      61. 21.102 / 61. 21.102
+libavcodec     63. 29.101 / 63. 29.101
+libavformat    63. 21.101 / 63. 21.101
 libavdevice    63.  6.100 / 63.  6.100
 libavfilter    12. 12.100 / 12. 12.100
 libswscale     10.  6.100 / 10.  6.100

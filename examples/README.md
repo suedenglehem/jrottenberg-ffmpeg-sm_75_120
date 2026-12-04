@@ -4,7 +4,7 @@ Usage examples and automated tests for the two ways to use this project:
 
 - **release** — the staged static binary, `build/static/ffmpeg`:
   extract this repo's
-  [`ffmpeg-static-x86_64-linux-gnu.zip`](https://github.com/suedenglehem/jrottenberg-ffmpeg-sm_75_120/releases/tag/static-v1)
+  [`ffmpeg-static-x86_64-linux-gnu.zip`](https://github.com/suedenglehem/jrottenberg-ffmpeg-sm_75_120/releases/latest/download/ffmpeg-static-x86_64-linux-gnu.zip)
   into `build/static/`, or set `STAGE=/path/to/stage`
 - **docker** — the `boris271142/ffmpeg-sm_75_120:latest` image
 
